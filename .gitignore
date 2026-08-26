@@ -1,0 +1,26 @@
+# Entorno virtual
+.venv/
+
+# Cachés y temporales de Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Caché de r5py (si se genera dentro del proyecto)
+.cache/
+
+# Datos pesados: cada proyecto los coloca localmente, no se versionan
+gtfs/raw/*
+gtfs/tratados/*
+osm/*.osm.pbf
+outputs/*
+zones/*.csv
+aux_files/*
+
+# Excepciones: mantener las carpetas vacías en git
+!gtfs/raw/.gitkeep
+!gtfs/tratados/.gitkeep
+!osm/.gitkeep
+!outputs/.gitkeep
+!zones/.gitkeep
+!aux_files/.gitkeep

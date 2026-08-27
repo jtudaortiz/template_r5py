@@ -7,9 +7,9 @@ from shapely.geometry import Point
 import r5py
 
 # ---------------------------------------------------------------------------
-# RUTAS relativas a la raíz del proyecto ~/toolbox Y PARAMS
+# RUTAS [relativas a la ubicación del script ~/.../proyecto/scripts/script.py] Y PARAMS
 # ---------------------------------------------------------------------------
-RAIZ = Path(__file__).resolve().parent.parent  # ~/toolbox
+RAIZ = Path(__file__).resolve().parent.parent  # ~/toolbox/projects/proyecto
 
 CSV_PARES = RAIZ / "zones" / "zonas_combinados_car_leg.csv"
 
@@ -226,7 +226,7 @@ print("Nº de rutas:", len(red.transit_layer.routes))
 print("Nº de trip patterns:", len(red.transit_layer.trip_patterns))
 
 # ---------------------------------------------------------------------------
-# ITINERARIOS DETALLADOS POR BLOQUES
+# ITINERARIOS DETALLADOS POR BLOQUES DE PARES OD
 # ---------------------------------------------------------------------------
 BLOQUE_SIZE = 10
 OD_INICIO_CALC = 0
@@ -266,20 +266,20 @@ while inicio < OD_FIN_CALC:
         force_all_to_all=False,
         departure=DEPARTURE,
         transport_modes=[
-            r5py.TransportMode.CAR,
-            #r5py.TransportMode.WALK,
-            #r5py.TransportMode.TRANSIT,
+            #r5py.TransportMode.CAR,
+            r5py.TransportMode.WALK,
+            r5py.TransportMode.TRANSIT,
         ],
-        #access_modes=[r5py.TransportMode.WALK],
-        #egress_modes=[r5py.TransportMode.WALK],
+        access_modes=[r5py.TransportMode.WALK],
+        egress_modes=[r5py.TransportMode.WALK],
         max_time=datetime.timedelta(hours=2),
-        #max_time_walking=datetime.timedelta(minutes=30),
-        #max_time_cycling=None,
+        max_time_walking=datetime.timedelta(minutes=30),
+        max_time_cycling=None,
         max_time_driving=datetime.timedelta(minutes=180),
-        #speed_walking=4.8,
-        #speed_cycling=15,
-        #max_public_transport_rides=4,
-        #departure_time_window=datetime.timedelta(minutes=30),
+        speed_walking=4.8,
+        speed_cycling=15,
+        max_public_transport_rides=4,
+        departure_time_window=datetime.timedelta(minutes=30),
         snap_to_network=True,
     )
 
@@ -331,7 +331,7 @@ mejor_opcion_id = (
 )
 print("Mejor opción calculada.")
 
-# Filtramos itinerarios a solo la mejor opción de cada par (todas sus patas)
+# Filtrar itinerarios a solo la mejor opción de cada par (todas sus patas)
 mejor_opcion = itinerarios.merge(
     mejor_opcion_id[["from_id", "to_id", "option"]],
     on=["from_id", "to_id", "option"],

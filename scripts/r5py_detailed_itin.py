@@ -48,7 +48,6 @@ CSV_DECIMAL_OUT = ","
 # Archivo input con columnas "id_ori", "id_des", "lon_ori", "lat_ori", "lon_des", "lat_des"
 
 parser = argparse.ArgumentParser(description="Route paired origins and destinations with r5py.")
-parser.add_argument("--demo", action="store_true", help="Use the included Helsinki pairs and r5py sample data.")
 parser.add_argument("--car", action="store_true", help="Use car routing without loading GTFS into the network.")
 parser.add_argument("--check", action="store_true", help="Validate local inputs only. No routing or downloads.")
 args, extra = parser.parse_known_args()
@@ -60,31 +59,26 @@ for flag in extra:
         parser.error(f"Unknown option: {flag}")
 
 OUT = RAIZ / "outputs"
-if args.demo:
-    CSV_PARES = RAIZ / "examples" / "helsinki.csv"
-    DEPARTURE = datetime.datetime(2022, 2, 22, 8, 30)
-    OUT = OUT / "demo"
 if args.car:
     GTFS = []
     OUT = OUT / "car"
 
 required = [CSV_PARES]
-if not args.demo:
-    required.extend(GTFS)
-    if not OSM_RECORTADO.is_file():
-        required.append(OSM_ORIGEN)
+required.extend(GTFS)
+if not OSM_RECORTADO.is_file():
+    required.append(OSM_ORIGEN)
 missing = [str(p) for p in required if not p.is_file()]
 if missing:
     parser.error("Missing files / Faltan archivos:\n" + "\n".join(missing)
-                 + "\nTry --demo or edit CSV_PARES, OSM_ORIGEN and GTFS.")
-if not args.demo and not shutil.which("osmium"):
-    parser.error("Install osmium-tool or use --demo.")
+                 + "\nEdit CSV_PARES, OSM_ORIGEN and GTFS.")
+if not shutil.which("osmium"):
+    parser.error("Install osmium-tool.")
 
 pares_df = pd.read_csv(CSV_PARES, sep=";", decimal=",", dtype={"id_ori": str, "id_des": str})
 coords = ["lon_ori", "lat_ori", "lon_des", "lat_des"]
 for col in ["id_ori", "id_des", *coords]:
     if col not in pares_df:
-        parser.error(f"Missing column {col}. Use ; as the separator and see examples/helsinki.csv.")
+        parser.error(f"Missing column {col}. Use ; as the separator and see README.md.")
     if pares_df.empty or pares_df[col].isna().any():
         parser.error(f"Empty input or missing value in {col}.")
 for col in coords:
@@ -99,11 +93,6 @@ if args.check:
 
 import r5py
 
-if args.demo:
-    print("Helsinki: loading sample data / cargando datos de ejemplo...", flush=True)
-    import r5py.sampledata.helsinki as helsinki
-    OSM_RECORTADO = helsinki.osm_pbf
-    GTFS = [] if args.car else [helsinki.gtfs]
 
 OUT.mkdir(exist_ok=True, parents=True)
 OUT_ZONAS_CSV = OUT / "zonas_r5py.csv"
@@ -146,123 +135,122 @@ print(f"Tabla de pares únicos guardada en: {OUT_ZONAS_CSV}")
 # ---------------------------------------------------------------------------
 # RECORTE OSM
 # ---------------------------------------------------------------------------
-if not args.demo:
-    if not OSM_RECORTADO.exists():
-        print("OSM recortado no encontrado, generando")
+if not OSM_RECORTADO.exists():
+    print("OSM recortado no encontrado, generando")
 
-        todos_los_puntos = pd.concat(
-            [origins[["geometry"]], destinations[["geometry"]]], ignore_index=True
-        )
-        todos_los_puntos = gpd.GeoDataFrame(todos_los_puntos, crs="EPSG:4326")
-
-        puntos_metricos = todos_los_puntos.to_crs(CRS_PROYECTADO)
-        puntos_con_buffer = puntos_metricos.buffer(BUFFER_METROS)
-        minx, miny, maxx, maxy = puntos_con_buffer.total_bounds
-
-        esquina_min = gpd.GeoSeries([Point(minx, miny)], crs=CRS_PROYECTADO).to_crs("EPSG:4326").iloc[0]
-        esquina_max = gpd.GeoSeries([Point(maxx, maxy)], crs=CRS_PROYECTADO).to_crs("EPSG:4326").iloc[0]
-        lon_min, lat_min = esquina_min.x, esquina_min.y
-        lon_max, lat_max = esquina_max.x, esquina_max.y
-
-        print(f"  Bounding box (buffer {BUFFER_METROS} m): "
-              f"{lon_min:.5f},{lat_min:.5f},{lon_max:.5f},{lat_max:.5f}")
-
-        OSM_RECORTADO.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            [
-                "osmium", "extract",
-                "--strategy", "complete_ways",
-                "-b", f"{lon_min},{lat_min},{lon_max},{lat_max}",
-                str(OSM_ORIGEN),
-                "-o", str(OSM_RECORTADO),
-                "--overwrite",
-            ],
-            check=True,
-        )
-        print(f"  Extracto guardado en: {OSM_RECORTADO}")
-    else:
-        print(f"Extracto OSM recortado ya existe, reutilizando: {OSM_RECORTADO}")
-
-
-
-    # ---------------------------------------------------------------------------
-    # FILTRAR PARES CUYOS PUNTOS CAEN FUERA DEL EXTRACTO OSM RECORTADO
-    # (no se reindexan par_id/origin_id/destination_id: se conservan tal cual
-    # para no invalidar los bloques ya calculados)
-    # ---------------------------------------------------------------------------
-
-    def obtener_bbox_osm(ruta_pbf):
-        """Lee el bounding box real de un archivo .osm.pbf usando osmium fileinfo."""
-        resultado = subprocess.run(
-            ["osmium", "fileinfo", "-e", str(ruta_pbf)],
-            capture_output=True, text=True, check=True,
-        )
-        salida = resultado.stdout
-
-        # osmium fileinfo -e imprime algo como:
-        #   Bounding box: (-3.99931,40.19942,-3.35881,40.71025)
-        match = re.search(
-            r"Bounding box:\s*\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)", salida
-        )
-        if not match:
-            raise ValueError(f"No se pudo extraer el bounding box de la salida de osmium:\n{salida}")
-
-        lon_min, lat_min, lon_max, lat_max = map(float, match.groups())
-        return lon_min, lat_min, lon_max, lat_max
-
-
-    lon_min_osm, lat_min_osm, lon_max_osm, lat_max_osm = obtener_bbox_osm(OSM_RECORTADO)
-    print(f"Bounding box real del extracto OSM: "
-          f"lon [{lon_min_osm:.5f}, {lon_max_osm:.5f}], lat [{lat_min_osm:.5f}, {lat_max_osm:.5f}]")
-
-    # margen de seguridad interior: puntos muy pegados al borde del extracto pueden
-    # quedarse sin vías de acceso cercanas, aunque estén técnicamente "dentro"
-    MARGEN_SEGURIDAD_GRADOS = 0.001  # aprox. 100 m
-
-    dentro_bbox = (
-        (pares_unicos["lon_ori"] >= lon_min_osm + MARGEN_SEGURIDAD_GRADOS)
-        & (pares_unicos["lon_ori"] <= lon_max_osm - MARGEN_SEGURIDAD_GRADOS)
-        & (pares_unicos["lat_ori"] >= lat_min_osm + MARGEN_SEGURIDAD_GRADOS)
-        & (pares_unicos["lat_ori"] <= lat_max_osm - MARGEN_SEGURIDAD_GRADOS)
-        & (pares_unicos["lon_des"] >= lon_min_osm + MARGEN_SEGURIDAD_GRADOS)
-        & (pares_unicos["lon_des"] <= lon_max_osm - MARGEN_SEGURIDAD_GRADOS)
-        & (pares_unicos["lat_des"] >= lat_min_osm + MARGEN_SEGURIDAD_GRADOS)
-        & (pares_unicos["lat_des"] <= lat_max_osm - MARGEN_SEGURIDAD_GRADOS)
+    todos_los_puntos = pd.concat(
+        [origins[["geometry"]], destinations[["geometry"]]], ignore_index=True
     )
+    todos_los_puntos = gpd.GeoDataFrame(todos_los_puntos, crs="EPSG:4326")
 
-    pares_fuera_bbox = pares_unicos[~dentro_bbox]
-    if not pares_fuera_bbox.empty:
-        print(f"{len(pares_fuera_bbox)} pares excluidos por caer fuera del extracto OSM "
-              f"(o demasiado cerca del borde):")
-        print(pares_fuera_bbox[["par_id", "lon_ori", "lat_ori", "lon_des", "lat_des"]])
+    puntos_metricos = todos_los_puntos.to_crs(CRS_PROYECTADO)
+    puntos_con_buffer = puntos_metricos.buffer(BUFFER_METROS)
+    minx, miny, maxx, maxy = puntos_con_buffer.total_bounds
 
-        OUT_PARES_EXCLUIDOS = OUT / "pares_excluidos_fuera_bbox.csv"
-        pares_fuera_bbox.to_csv(
-            OUT_PARES_EXCLUIDOS, index=False, sep=CSV_SEP_OUT, decimal=CSV_DECIMAL_OUT
-        )
-        print(f"Registro guardado en: {OUT_PARES_EXCLUIDOS}")
-    else:
-        print("Todos los pares caen dentro del extracto OSM recortado.")
+    esquina_min = gpd.GeoSeries([Point(minx, miny)], crs=CRS_PROYECTADO).to_crs("EPSG:4326").iloc[0]
+    esquina_max = gpd.GeoSeries([Point(maxx, maxy)], crs=CRS_PROYECTADO).to_crs("EPSG:4326").iloc[0]
+    lon_min, lat_min = esquina_min.x, esquina_min.y
+    lon_max, lat_max = esquina_max.x, esquina_max.y
 
-    # filtrado SIN reindexar: se conservan par_id/origin_id/destination_id originales
-    pares_unicos = pares_unicos[dentro_bbox].reset_index(drop=True)
+    print(f"  Bounding box (buffer {BUFFER_METROS} m): "
+          f"{lon_min:.5f},{lat_min:.5f},{lon_max:.5f},{lat_max:.5f}")
 
-    # origins/destinations deben regenerarse a partir del pares_unicos ya filtrado,
-    # pero usando los mismos origin_id/destination_id que ya tenían asignados
-    origins = gpd.GeoDataFrame(
-        {"id": pares_unicos["origin_id"]},
-        geometry=gpd.points_from_xy(pares_unicos["lon_ori"], pares_unicos["lat_ori"]),
-        crs="EPSG:4326",
+    OSM_RECORTADO.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            "osmium", "extract",
+            "--strategy", "complete_ways",
+            "-b", f"{lon_min},{lat_min},{lon_max},{lat_max}",
+            str(OSM_ORIGEN),
+            "-o", str(OSM_RECORTADO),
+            "--overwrite",
+        ],
+        check=True,
     )
-    destinations = gpd.GeoDataFrame(
-        {"id": pares_unicos["destination_id"]},
-        geometry=gpd.points_from_xy(pares_unicos["lon_des"], pares_unicos["lat_des"]),
-        crs="EPSG:4326",
+    print(f"  Extracto guardado en: {OSM_RECORTADO}")
+else:
+    print(f"Extracto OSM recortado ya existe, reutilizando: {OSM_RECORTADO}")
+
+
+
+# ---------------------------------------------------------------------------
+# FILTRAR PARES CUYOS PUNTOS CAEN FUERA DEL EXTRACTO OSM RECORTADO
+# (no se reindexan par_id/origin_id/destination_id: se conservan tal cual
+# para no invalidar los bloques ya calculados)
+# ---------------------------------------------------------------------------
+
+def obtener_bbox_osm(ruta_pbf):
+    """Lee el bounding box real de un archivo .osm.pbf usando osmium fileinfo."""
+    resultado = subprocess.run(
+        ["osmium", "fileinfo", "-e", str(ruta_pbf)],
+        capture_output=True, text=True, check=True,
     )
+    salida = resultado.stdout
 
-    print(f"Pares tras filtrado: {len(pares_unicos)}")
+    # osmium fileinfo -e imprime algo como:
+    #   Bounding box: (-3.99931,40.19942,-3.35881,40.71025)
+    match = re.search(
+        r"Bounding box:\s*\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)", salida
+    )
+    if not match:
+        raise ValueError(f"No se pudo extraer el bounding box de la salida de osmium:\n{salida}")
 
-    # ---------------------------------------------------------------------------
+    lon_min, lat_min, lon_max, lat_max = map(float, match.groups())
+    return lon_min, lat_min, lon_max, lat_max
+
+
+lon_min_osm, lat_min_osm, lon_max_osm, lat_max_osm = obtener_bbox_osm(OSM_RECORTADO)
+print(f"Bounding box real del extracto OSM: "
+      f"lon [{lon_min_osm:.5f}, {lon_max_osm:.5f}], lat [{lat_min_osm:.5f}, {lat_max_osm:.5f}]")
+
+# margen de seguridad interior: puntos muy pegados al borde del extracto pueden
+# quedarse sin vías de acceso cercanas, aunque estén técnicamente "dentro"
+MARGEN_SEGURIDAD_GRADOS = 0.001  # aprox. 100 m
+
+dentro_bbox = (
+    (pares_unicos["lon_ori"] >= lon_min_osm + MARGEN_SEGURIDAD_GRADOS)
+    & (pares_unicos["lon_ori"] <= lon_max_osm - MARGEN_SEGURIDAD_GRADOS)
+    & (pares_unicos["lat_ori"] >= lat_min_osm + MARGEN_SEGURIDAD_GRADOS)
+    & (pares_unicos["lat_ori"] <= lat_max_osm - MARGEN_SEGURIDAD_GRADOS)
+    & (pares_unicos["lon_des"] >= lon_min_osm + MARGEN_SEGURIDAD_GRADOS)
+    & (pares_unicos["lon_des"] <= lon_max_osm - MARGEN_SEGURIDAD_GRADOS)
+    & (pares_unicos["lat_des"] >= lat_min_osm + MARGEN_SEGURIDAD_GRADOS)
+    & (pares_unicos["lat_des"] <= lat_max_osm - MARGEN_SEGURIDAD_GRADOS)
+)
+
+pares_fuera_bbox = pares_unicos[~dentro_bbox]
+if not pares_fuera_bbox.empty:
+    print(f"{len(pares_fuera_bbox)} pares excluidos por caer fuera del extracto OSM "
+          f"(o demasiado cerca del borde):")
+    print(pares_fuera_bbox[["par_id", "lon_ori", "lat_ori", "lon_des", "lat_des"]])
+
+    OUT_PARES_EXCLUIDOS = OUT / "pares_excluidos_fuera_bbox.csv"
+    pares_fuera_bbox.to_csv(
+        OUT_PARES_EXCLUIDOS, index=False, sep=CSV_SEP_OUT, decimal=CSV_DECIMAL_OUT
+    )
+    print(f"Registro guardado en: {OUT_PARES_EXCLUIDOS}")
+else:
+    print("Todos los pares caen dentro del extracto OSM recortado.")
+
+# filtrado SIN reindexar: se conservan par_id/origin_id/destination_id originales
+pares_unicos = pares_unicos[dentro_bbox].reset_index(drop=True)
+
+# origins/destinations deben regenerarse a partir del pares_unicos ya filtrado,
+# pero usando los mismos origin_id/destination_id que ya tenían asignados
+origins = gpd.GeoDataFrame(
+    {"id": pares_unicos["origin_id"]},
+    geometry=gpd.points_from_xy(pares_unicos["lon_ori"], pares_unicos["lat_ori"]),
+    crs="EPSG:4326",
+)
+destinations = gpd.GeoDataFrame(
+    {"id": pares_unicos["destination_id"]},
+    geometry=gpd.points_from_xy(pares_unicos["lon_des"], pares_unicos["lat_des"]),
+    crs="EPSG:4326",
+)
+
+print(f"Pares tras filtrado: {len(pares_unicos)}")
+
+# ---------------------------------------------------------------------------
 if pares_unicos.empty:
     parser.error("All OD pairs are outside the extract. Check coordinates and osm/recorte.osm.pbf.")
 
@@ -288,7 +276,6 @@ print(f"Total de pares: {total_pares}. Procesando pares {OD_INICIO_CALC} a {OD_F
 
 id_lookup = pares_unicos.set_index(["origin_id", "destination_id"])["par_id"]
 
-bloques = []
 inicio = OD_INICIO_CALC
 while inicio < OD_FIN_CALC:
     fin = min(inicio + BLOQUE_SIZE, OD_FIN_CALC)
@@ -296,8 +283,7 @@ while inicio < OD_FIN_CALC:
     archivo_parcial_geojson = OUT_ITIN_COMP_PARCIALES / f"itinerarios_{inicio}_{fin}.geojson"
     archivo_parcial_csv = OUT_ITIN_COMP_PARCIALES / f"itinerarios_{inicio}_{fin}.csv"
 
-    bloques.append(archivo_parcial_geojson)
-    if not args.demo and archivo_parcial_geojson.exists():
+    if archivo_parcial_geojson.exists():
         print(f"Bloque {inicio}-{fin} ya existe, se omite.")
         inicio = fin
         continue
@@ -351,7 +337,7 @@ print(f"Bloques procesados - [{datetime.datetime.now().strftime('%Y-%m-%d %H:%M:
 # ---------------------------------------------------------------------------
 # UNIR TODOS LOS BLOQUES (GeoJSON) EN UN ÚNICO GEODATAFRAME DE ITINERARIOS
 # ---------------------------------------------------------------------------
-archivos_parciales_geojson = bloques if args.demo else sorted(OUT_ITIN_COMP_PARCIALES.glob("itinerarios_*.geojson"))
+archivos_parciales_geojson = sorted(OUT_ITIN_COMP_PARCIALES.glob("itinerarios_*.geojson"))
 print(f"Uniendo {len(archivos_parciales_geojson)} archivos GeoJSON parciales...")
 
 itinerarios = pd.concat(

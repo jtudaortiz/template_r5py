@@ -1,0 +1,5 @@
+r5py==1.1.7
+r5py.sampledata.helsinki==1.1.1
+geopandas>=1.0,<2
+pandas>=2.2,<4
+shapely>=2,<3

@@ -1,5 +1,7 @@
 # Plantilla de proyecto: matrices de tiempo/distancia con r5py
 
+**Español** · [English](README.en.md)
+
 Plantilla base para calcular itinerarios detallados (transporte público y/o coche)
 entre pares origen-destino, usando [r5py](https://r5py.readthedocs.io/) sobre un
 extracto de OpenStreetMap y (opcionalmente) uno o varios feeds GTFS.
@@ -50,7 +52,8 @@ Esto crea el entorno virtual `.venv/` e instala las dependencias de `requirement
 ├── zones/             # CSV de pares origen-destino a calcular
 ├── requirements.txt
 ├── setup.sh
-└── README.md
+├── README.md          # Español
+└── README.en.md       # Inglés
 ```
 
 Las carpetas `gtfs/`, `osm/`, `outputs/` y `zones/` están vacías en la plantilla
@@ -70,6 +73,7 @@ Por defecto se usa el extracto de España completo de Geofabrik:
 ```bash
 cd osm/
 wget https://download.geofabrik.de/europe/spain-latest.osm.pbf
+cd ..
 ```
 
 Si el área de estudio es de otro país o región, sustituir la URL por el extracto
@@ -143,6 +147,8 @@ Para un análisis solo en coche, se pueden omitir y usar en su lugar
 source .venv/bin/activate
 python scripts/r5py_detailed_itin.py
 ```
+
+Añade `--car` al comando de Python para calcular en coche sin GTFS. Los resultados se guardan en `outputs/car/`. Añade `--check` para validar los archivos locales sin calcular rutas.
 
 El script:
 1. Carga y deduplica los pares OD (`zones/*.csv`).
